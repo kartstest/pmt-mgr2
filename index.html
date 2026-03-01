@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Prompt Manager</title>
+
+<style>
+
+body{
+background:#111;
+color:#eee;
+font-family:Arial;
+margin:0;
+}
+
+header{
+background:#222;
+padding:10px 20px;
+display:flex;
+justify-content:space-between;
+}
+
+.page{display:none;padding:20px}
+.active{display:block}
+
+textarea,input{
+width:100%;
+background:#222;
+color:#eee;
+border:1px solid #444;
+padding:10px;
+margin-bottom:15px;
+}
+
+button{
+background:#333;
+color:#eee;
+border:1px solid #555;
+padding:10px 15px;
+cursor:pointer;
+}
+
+button:hover{background:#444}
+
+#promptList{
+display:grid;
+grid-template-columns:repeat(8,1fr);
+gap:15px;
+}
+
+#promptList button{
+height:120px;
+border-radius:10px;
+font-size:14px;
+display:flex;
+align-items:center;
+justify-content:center;
+text-align:center;
+}
+
+.copied{
+background:#A970FF !important;
+box-shadow:0 0 10px #A970FF;
+}
+
+.context-menu{
+position:absolute;
+background:#222;
+border:1px solid #555;
+display:none;
+z-index:1000;
+}
+
+.context-menu div{
+padding:10px;
+cursor:pointer;
+}
+
+.context-menu div:hover{background:#444}
+
+#toast{
+position:fixed;
+bottom:20px;
+right:20px;
+background:#333;
+padding:10px 20px;
+display:none;
+}
+
+.promptBox{position:relative;margin-bottom:20px}
+
+.removePrompt{
+position:absolute;
+top:5px;
+right:5px;
+background:#900;
+border:none;
+padding:5px 8px;
+}
+
+#modalOverlay{
+position:fixed;
+top:0;
+left:0;
+width:100%;
+height:100%;
+background:rgba(0,0,0,0.7);
+display:none;
+z-index:1000;
+}
+
+#viewer{
+position:fixed;
+top:50%;
+left:50%;
+transform:translate(-50%,-50%);
+width:70%;
+background:#1c1c1c;
+padding:20px;
+border:1px solid #555;
+display:none;
+z-index:2000;
+}
+
+#viewerGrid{
+display:grid;
+grid-template-columns:repeat(4,1fr);
+gap:15px;
+margin-top:20px;
+}
+
+.promptTile{
+background:#333;
+padding:10px;
+border-radius:8px;
+display:flex;
+flex-direction:column;
+gap:10px;
+}
+
+.tileActions{
+display:flex;
+gap:5px;
+}
+
+.smallBtn{
+font-size:12px;
+padding:5px 8px;
+}
+
+</style>
+</head>
+
+<body>
+
+<header>
+<div>
+<button onclick="showPage('savePage')">Save Prompt</button>
+<button onclick="showPage('collectionPage')">Prompt Collection</button>
+</div>
+
+<div>
+<button onclick="exportPrompts()">Export</button>
+<button onclick="importPrompts()">Import</button>
+<button onclick="resetAll()">Reset All</button>
+</div>
+</header>
+
+<div id="savePage" class="page">
+
+<h2>Save Prompt</h2>
+
+<input id="heading" placeholder="Heading">
+
+<div id="promptBoxes"></div>
+
+<button onclick="addPromptBox()">+ Add Prompt</button>
+
+<div style="text-align:center;margin-top:20px">
+<button onclick="savePrompt()">Save</button>
+</div>
+
+</div>
+
+<div id="collectionPage" class="page active">
+
+<h2>Prompt Collection</h2>
+
+<div id="promptList"></div>
+
+</div>
+
+<div id="contextMenu" class="context-menu">
+<div onclick="viewPrompt()">View Prompt</div>
+<div onclick="editPrompt()">Edit Prompt</div>
+<div onclick="deletePrompt()">Delete Prompt</div>
+</div>
+
+<div id="modalOverlay"></div>
+
+<div id="viewer">
+
+<input id="viewerTitle">
+
+<div id="viewerGrid"></div>
+
+<button onclick="addViewerPrompt()">+ Add Prompt</button>
+
+<div style="text-align:right;margin-top:15px">
+<button onclick="closeViewer()">Close</button>
+<button onclick="saveViewer()">Save Changes</button>
+</div>
+
+</div>
+
+<div id="toast"></div>
+
+<script>
+
+let prompts=JSON.parse(localStorage.getItem('prompts')||'[]')
+
+let currentRightClick=null
+let viewerIndex=null
+let draggedIndex=null
+
+loadPrompts()
+addPromptBox()
+
+function showPage(pg){
+document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'))
+document.getElementById(pg).classList.add('active')
+if(pg==="collectionPage")loadPrompts()
+}
+
+function addPromptBox(text=""){
+
+let box=document.createElement("div")
+box.className="promptBox"
+
+let ta=document.createElement("textarea")
+ta.value=text
+
+let del=document.createElement("button")
+del.className="removePrompt"
+del.textContent="X"
+
+del.onclick=()=>{
+if(document.querySelectorAll(".promptBox").length===1){
+alert("At least one prompt required")
+return
+}
+box.remove()
+}
+
+box.appendChild(ta)
+box.appendChild(del)
+
+document.getElementById("promptBoxes").appendChild(box)
+
+}
+
+function savePrompt(){
+
+let heading=document.getElementById("heading").value.trim()
+
+let arr=[]
+
+document.querySelectorAll("#promptBoxes textarea").forEach(t=>{
+let v=t.value.trim()
+if(v)arr.push(v)
+})
+
+if(!heading||arr.length===0){
+alert("Heading and prompt required")
+return
+}
+
+prompts.push({
+heading:heading,
+prompts:arr
+})
+
+localStorage.setItem("prompts",JSON.stringify(prompts))
+
+alert("Saved")
+
+document.getElementById("heading").value=""
+document.getElementById("promptBoxes").innerHTML=""
+addPromptBox()
+
+}
+
+function loadPrompts(){
+
+let list=document.getElementById("promptList")
+list.innerHTML=""
+
+prompts.forEach((p,i)=>{
+
+let btn=document.createElement("button")
+
+btn.textContent=p.heading
+
+btn.onclick=()=>openViewer(i)
+
+btn.oncontextmenu=(e)=>{
+e.preventDefault()
+openMenu(e,i)
+}
+
+btn.draggable=true
+
+btn.ondragstart=()=>{
+draggedIndex=i
+}
+
+btn.ondrop=()=>{
+let t=prompts[draggedIndex]
+prompts[draggedIndex]=prompts[i]
+prompts[i]=t
+localStorage.setItem("prompts",JSON.stringify(prompts))
+loadPrompts()
+}
+
+btn.ondragover=(e)=>e.preventDefault()
+
+list.appendChild(btn)
+
+})
+
+}
+
+function openViewer(i){
+
+viewerIndex=i
+
+let data=prompts[i]
+
+document.getElementById("viewerTitle").value=data.heading
+
+let grid=document.getElementById("viewerGrid")
+
+grid.innerHTML=""
+
+data.prompts.forEach((p,pi)=>createPromptTile(p,pi))
+
+document.getElementById("modalOverlay").style.display="block"
+document.getElementById("viewer").style.display="block"
+
+}
+
+function createPromptTile(text,index){
+
+let tile=document.createElement("div")
+tile.className="promptTile"
+
+let ta=document.createElement("textarea")
+ta.value=text
+
+let actions=document.createElement("div")
+actions.className="tileActions"
+
+let copy=document.createElement("button")
+copy.textContent="Copy"
+copy.className="smallBtn"
+
+copy.onclick=()=>{
+navigator.clipboard.writeText(ta.value)
+toast("Copied")
+}
+
+let del=document.createElement("button")
+del.textContent="Delete"
+del.className="smallBtn"
+
+del.onclick=()=>{
+deletePrompt()
+}
+
+actions.appendChild(copy)
+actions.appendChild(del)
+
+tile.appendChild(ta)
+tile.appendChild(actions)
+
+document.getElementById("viewerGrid").appendChild(tile)
+
+}
+
+function addViewerPrompt(){
+
+createPromptTile("",0)
+
+}
+
+function saveViewer(){
+
+let title=document.getElementById("viewerTitle").value.trim()
+
+let arr=[]
+
+document.querySelectorAll("#viewerGrid textarea").forEach(t=>{
+let v=t.value.trim()
+if(v)arr.push(v)
+})
+
+if(!title||arr.length===0){
+alert("Title and prompts required")
+return
+}
+
+prompts[viewerIndex]={
+heading:title,
+prompts:arr
+}
+
+localStorage.setItem("prompts",JSON.stringify(prompts))
+
+closeViewer()
+loadPrompts()
+
+}
+
+function closeViewer(){
+
+document.getElementById("modalOverlay").style.display="none"
+document.getElementById("viewer").style.display="none"
+
+}
+
+function openMenu(e,i){
+
+currentRightClick=i
+
+let m=document.getElementById("contextMenu")
+
+m.style.left=e.pageX+"px"
+m.style.top=e.pageY+"px"
+m.style.display="block"
+
+}
+
+window.onclick=()=>{
+document.getElementById("contextMenu").style.display="none"
+}
+
+function viewPrompt(){
+openViewer(currentRightClick)
+}
+
+function editPrompt(){
+openViewer(currentRightClick)
+}
+
+function deletePrompt(){
+
+if(confirm("Delete this prompt group?")){
+
+prompts.splice(currentRightClick,1)
+
+localStorage.setItem("prompts",JSON.stringify(prompts))
+
+closeViewer()
+
+loadPrompts()
+
+}
+
+}
+
+function toast(msg){
+
+let t=document.getElementById("toast")
+
+t.textContent=msg
+
+t.style.display="block"
+
+setTimeout(()=>t.style.display="none",2000)
+
+}
+
+function resetAll(){
+
+if(confirm("Delete everything?")){
+
+prompts=[]
+
+localStorage.removeItem("prompts")
+
+loadPrompts()
+
+}
+
+}
+
+function exportPrompts(){
+
+let data=JSON.stringify(prompts,null,2)
+
+let blob=new Blob([data],{type:'application/json'})
+
+let a=document.createElement("a")
+
+a.href=URL.createObjectURL(blob)
+
+a.download="prompts.json"
+
+a.click()
+
+}
+
+function importPrompts(){
+
+let inp=document.createElement("input")
+
+inp.type="file"
+
+inp.accept="application/json"
+
+inp.onchange=(e)=>{
+
+let file=e.target.files[0]
+
+let reader=new FileReader()
+
+reader.onload=()=>{
+
+try{
+
+let imported=JSON.parse(reader.result)
+
+imported=imported.map(p=>{
+
+if(p.prompts)return p
+
+if(p.prompt){
+
+return{
+heading:p.heading,
+prompts:[p.prompt]
+}
+
+}
+
+return null
+
+}).filter(Boolean)
+
+prompts=imported
+
+localStorage.setItem("prompts",JSON.stringify(prompts))
+
+alert("Imported")
+
+loadPrompts()
+
+}catch{
+
+alert("Invalid file")
+
+}
+
+}
+
+reader.readAsText(file)
+
+}
+
+inp.click()
+
+}
+
+</script>
+
+</body>
+</html>
